@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ziomPod - Special Edition</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { maroon: '#6B1F2A', lcd: '#c3cba5', lcdDark: '#8b9370' },
+                    fontFamily: { pixel: ['VT323', 'monospace'], header: ['"Press Start 2P"', 'monospace'] }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root { --tilt-x: 50%; --tilt-y: 50%; --wheel-rot: 0deg; }
+        body { background-color: #050505; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+        .device-body {
+            background: linear-gradient(135deg, #fdfdfd, #b5b5b5, #e0e0e0, #888888, #ffffff);
+            background-size: 250% 250%; background-position: var(--tilt-x) var(--tilt-y);
+            box-shadow: inset 2px 2px 4px rgba(255,255,255,0.8), inset -4px -4px 8px rgba(0,0,0,0.5), 0 20px 50px rgba(0,0,0,0.9);
+            position: relative;
+        }
+        .device-body::after {
+            content: ''; position: absolute; inset: 0; border-radius: inherit;
+            background: repeating-linear-gradient(90deg, rgba(255,255,255,0.04) 0px, rgba(0,0,0,0.04) 1px, rgba(255,255,255,0.04) 2px);
+            pointer-events: none; mix-blend-mode: overlay;
+        }
+        .chamfer { border: 1px solid rgba(255,255,255,0.6); border-bottom-color: rgba(0,0,0,0.5); border-right-color: rgba(0,0,0,0.5); }
+
+        .lcd-screen {
+            background-color: theme('colors.lcd');
+            box-shadow: inset 4px 4px 10px rgba(0,0,0,0.4), inset -2px -2px 5px rgba(255,255,255,0.2);
+            position: relative; overflow: hidden; text-shadow: 1px 1px 0 rgba(139, 147, 112, 0.6); 
+        }
+        .lcd-screen::before {
+            content: ""; position: absolute; inset: 0;
+            background: linear-gradient(rgba(0,0,0,0.06) 50%, transparent 50%), linear-gradient(90deg, rgba(0,0,0,0.06) 50%, transparent 50%);
+            background-size: 2px 2px; pointer-events: none; z-index: 10;
+        }
+        .lcd-content { color: #1a1a1a; font-family: 'VT323', monospace; position: relative; z-index: 5; }
+
+        .menu-item { border-bottom: 1px solid rgba(0,0,0,0.1); cursor: pointer; transition: background 0.1s; }
+        .menu-item:active { background-color: rgba(0,0,0,0.2); }
+        .menu-item.active { background-color: #1a1a1a; color: theme('colors.lcd'); text-shadow: none; }
+        .status-bar-touch:active { background-color: rgba(0,0,0,0.2); }
+
+        .pixel-art { image-rendering: pixelated; filter: grayscale(100%) contrast(1.3); mix-blend-mode: multiply; }
+
+        .wheel-container {
+            background: linear-gradient(135deg, #f0f0f0, #c4c4c4);
+            box-shadow: inset 1px 1px 3px rgba(255,255,255,1), inset -2px -2px 5px rgba(0,0,0,0.2), 0px 5px 15px rgba(0,0,0,0.4);
+            transform: rotate(var(--wheel-rot)); transition: transform 0.05s linear;
+        }
+        .wheel-text { 
+            position: absolute; font-weight: 900; font-size: 0.9rem; color: #4a4a4a; 
+            text-shadow: 1px 1px 0 rgba(255,255,255,0.9); pointer-events: none;
+            transform: rotate(calc(var(--wheel-rot) * -1)); 
+        }
+        .wheel-center {
+            background: linear-gradient(135deg, #ffffff, #dcdcdc);
+            box-shadow: inset 1px 1px 2px rgba(255,255,255,1), inset -1px -1px 3px rgba(0,0,0,0.2), 0px 2px 5px rgba(0,0,0,0.4);
+            z-index: 20; transition: all 0.05s;
+        }
+        .wheel-center:active, .zone:active { box-shadow: inset 2px 2px 5px rgba(0,0,0,0.2); }
+        .wheel-center:active { transform: translate(-50%, -50%) scale(0.96); }
+
+        .zone { position: absolute; cursor: pointer; z-index: 30; }
+        .zone-top { top: 0; left: 20%; width: 60%; height: 25%; border-radius: 50% 50% 0 0; }
+        .zone-bottom { bottom: 0; left: 20%; width: 60%; height: 25%; border-radius: 0 0 50% 50%; }
+        .zone-left { top: 20%; left: 0; width: 25%; height: 60%; border-radius: 50% 0 0 50%; }
+        .zone-right { top: 20%; right: 0; width: 25%; height: 60%; border-radius: 0 50% 50% 0; }
+
+        .battery-icon { border: 2px solid #1a1a1a; width: 22px; height: 11px; position: relative; border-radius: 2px; }
+        .battery-icon::after { content: ''; position: absolute; right: -4px; top: 1px; width: 2px; height: 5px; background: #1a1a1a; }
+        .battery-level { background: #1a1a1a; height: 100%; width: 85%; }
+        
+        #visualizer { position: absolute; inset: 0; z-index: 1; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+        #boot-screen { background: #000; color: #fff; position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .hide-scroll::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen w-full font-pixel text-xl">
+
+    <audio id="audio-player" crossorigin="anonymous"></audio>
+
+    <div id="ziompod" class="device-body chamfer w-[360px] h-[700px] rounded-[45px] flex flex-col items-center pt-10 pb-12 relative shadow-2xl">
+        <div class="w-[300px] h-[240px] bg-black rounded-xl flex items-center justify-center shadow-[inset_0_0_15px_rgba(0,0,0,0.8)] relative p-3 border border-gray-700">
+            <div id="screen" class="lcd-screen w-full h-full rounded flex flex-col relative">
+                
+                <div id="boot-screen">
+                    <div id="apple-flash" class="w-full h-full bg-white absolute inset-0 hidden"></div>
+                    <div id="boot-logo" class="font-header text-lg mb-4 opacity-0 text-white tracking-widest">ziomPod</div>
+                    <div id="boot-bar" class="w-[120px] h-[6px] border-2 border-white p-[1px] opacity-0">
+                        <div id="boot-progress" class="bg-white h-full w-0"></div>
+                    </div>
+                </div>
+
+                <canvas id="visualizer"></canvas>
+
+                <div class="h-8 border-b-[2px] border-black flex items-center justify-between px-2 lcd-content text-[16px] bg-lcd z-10 font-bold status-bar-touch cursor-pointer" onclick="actionBack()">
+                    <div class="flex items-center gap-1">
+                        <span id="back-chevron" class="text-[14px] opacity-0"><</span>
+                        <span id="top-title" class="truncate max-w-[140px]">ziomPod</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span id="play-state" class="hidden text-[14px]">▶</span>
+                        <div class="battery-icon"><div class="battery-level"></div></div>
+                    </div>
+                </div>
+
+                <!-- Added touch-action pan-y so users can physically swipe long playlists -->
+                <div id="view-container" class="flex-1 lcd-content relative z-10 w-full overflow-y-auto hide-scroll pb-2" style="touch-action: pan-y;"></div>
+            </div>
+        </div>
+
+        <div class="mt-6 font-header text-[11px] text-gray-600 tracking-widest text-center shadow-white drop-shadow-md">
+            ziomPod
+            <div class="text-[9px] mt-1 font-pixel tracking-normal opacity-80">Special Edition 120GB</div>
+        </div>
+
+        <div class="mt-6 relative w-[250px] h-[250px]">
+            <div id="click-wheel-drag" class="wheel-container w-full h-full rounded-full flex items-center justify-center cursor-pointer absolute inset-0">
+                <span class="wheel-text top-4 tracking-widest">MENU</span>
+                <span class="wheel-text bottom-4 text-sm">▶ ||</span>
+                <span class="wheel-text left-5 font-header text-xs">|<</span>
+                <span class="wheel-text right-5 font-header text-xs">>|</span>
+            </div>
+            <button id="btn-center" class="wheel-center absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95px] h-[95px] rounded-full focus:outline-none"></button>
+            
+            <div id="btn-menu" class="zone zone-top"></div>
+            <div id="btn-play" class="zone zone-bottom"></div>
+            <div id="btn-up" class="zone zone-left"></div>
+            <div id="btn-down" class="zone zone-right"></div>
+        </div>
+    </div>
+
+    <script>
+        /* ========================================================================== */
+        /* MASSIVE PLAYLIST DATA BASE                                                 */
+        /* ========================================================================== */
+        const PLAYLISTS = {
+            abel: [
+                { title: "Starboy", artist: "The Weeknd" },
+                { title: "Blinding Lights", artist: "The Weeknd" },
+                { title: "Save Your Tears", artist: "The Weeknd" },
+                { title: "Die For You", artist: "The Weeknd" },
+                { title: "The Hills", artist: "The Weeknd" },
+                { title: "Call Out My Name", artist: "The Weeknd" },
+                { title: "Moth To A Flame", artist: "Swedish House Mafia" },
+                { title: "Is There Someone Else?", artist: "The Weeknd" }
+            ],
+            chic: [
+                { title: "You're in My System", artist: "TORYONTHEBEAT" },
+                { title: "Push The Feeling On", artist: "Nightcrawlers" },
+                { title: "Missing", artist: "Everything But The Girl" },
+                { title: "Dirty Cash", artist: "The Adventures Of Stevie V" },
+                { title: "Only Love Can Break", artist: "Saint Etienne" }
+            ],
+            punjabi: [
+                { title: "God Bless", artist: "Diljit Dosanjh" },
+                { title: "Issa Jatt", artist: "Sidhu Moose Wala" },
+                { title: "Panjab", artist: "Sidhu Moose Wala" },
+                { title: "Sanju", artist: "Sidhu Moose Wala" },
+                { title: "Droptop", artist: "AP Dhillon" },
+                { title: "Brown Munde", artist: "AP Dhillon" },
+                { title: "Crazy Habibi Vs Decent Munda", artist: "Guru Randhawa" },
+                { title: "DUSKY", artist: "Sajjn" },
+                { title: "COME THROUGH", artist: "Umair" },
+                { title: "Fate", artist: "AP Dhillon" },
+                { title: "Chitta Kurta", artist: "Karan Aujla" },
+                { title: "DONALI", artist: "Harkirat Sangha" },
+                { title: "DASS JATTA", artist: "Sukha" },
+                { title: "Punjaban", artist: "Sukha" },
+                { title: "Ni Nachleh", artist: "Imran Khan" },
+                { title: "Don't Look", artist: "Karan Aujla" },
+                { title: "Mombattiye", artist: "Diljit Dosanjh" },
+                { title: "Deewane", artist: "Navaan Sandhu" },
+                { title: "HEY LUV", artist: "Sukha" },
+                { title: "Hypnotic", artist: "Deep Dhaliwal" },
+                { title: "Superstar", artist: "dox" },
+                { title: "TERE BINA", "artist": "Tegi Pannu" },
+                { title: "Naal Nachna", artist: "Afsana Khan" },
+                { title: "REGRETS", "artist": "Jevin Gill" },
+                { title: "Regret", artist: "Navaan Sandhu" },
+                { title: "Sensation", artist: "Zehr Vibe" },
+                { title: "NYPD", artist: "Baggh-e SMG" },
+                { title: "DXB", artist: "Cheema Y" },
+                { title: "Low Rider", artist: "Saabi Bhinder" },
+                { title: "TERE TE", artist: "AP Dhillon" },
+                { title: "WANG", artist: "Sukha" },
+                { title: "Defender", artist: "Jenny Johal" },
+                { title: "Piche Tere", "artist": "Kunwarr" },
+                { title: "Not Sure", artist: "Cheema Y" },
+                { title: "Ambarsariya", "artist": "Sona Mohapatra" },
+                { title: "Dil", artist: "Bohemia" },
+                { title: "Ek Tera Pyar", artist: "Bohemia" },
+                { title: "Banda Bamb", artist: "Jordan Sandhu" },
+                { title: "Love Exit", "artist": "Jind Universe" },
+                { title: "Bande 4", artist: "Watan Sahi" },
+                { title: "Taarh Taarh", "artist": "Watan Sahi" },
+                { title: "21", "artist": "Gminxr" },
+                { title: "Akhiyan", "artist": "Harkirat Sangha" },
+                { title: "315", "artist": "AP Dhillon" }
+            ],
+            arabic: [
+                { title: "Inta Eyh", artist: "Nancy Ajram" },
+                { title: "Btmanna Ansak", artist: "Sherine" },
+                { title: "Nour El Ein", artist: "Amr Diab" },
+                { title: "Almouny 3almashroub", artist: "Rasha Jneed" },
+                { title: "Made In Romania", artist: "Ionut Cercel" },
+                { title: "Qalb Qalb", artist: "Mohamed AlSalim" },
+                { title: "Eh Eh", artist: "Sherine" },
+                { title: "El Ham", artist: "Hagoula Khaleji" },
+                { title: "Khber Fzzni", artist: "Nabeel Aladeeb" },
+                { title: "Kalam Eineh", artist: "Sherine" },
+                { title: "Hobbo Ganna", artist: "Sherine" },
+                { title: "Tamally Maak", "artist": "Amr Diab" },
+                { title: "Wahdon", artist: "Fairuz" },
+                { title: "Sabah Wu Masaa", "artist": "Fairuz" },
+                { title: "Bektoub Ismak Ya Habibi", "artist": "Fairuz" },
+                { title: "Kinna Nitlaa Min Achiyeh", "artist": "Fairuz" },
+                { title: "Fayek Ya Hawa", "artist": "Fairuz" },
+                { title: "Saalouny El Nas", "artist": "Fairuz" },
+                { title: "Nasini El Donya", "artist": "Ragheb Alama" },
+                { title: "Qusad Einy", "artist": "Amr Diab" },
+                { title: "Lmaallem", "artist": "Saad Lamjarred" },
+                { title: "Boushret Kheir", "artist": "Hussain Aljassmi" },
+                { title: "Al Ham", "artist": "Hamad Alameri" },
+                { title: "Aybaah", "artist": "Saif Amer" },
+                { title: "Ah W Noss", "artist": "Nancy Ajram" },
+                { title: "El Watar El Hassas", "artist": "Sherine" }
+            ],
+            marlboro: [
+                { title: "Brooklyn Baby", artist: "Lana Del Rey" },
+                { title: "Ultraviolence", artist: "Lana Del Rey" },
+                { title: "Something About You", artist: "Eyedress" },
+                { title: "Diet Mountain Dew", artist: "Lana Del Rey" },
+                { title: "West Coast", artist: "Lana Del Rey" },
+                { title: "Cinnamon Girl", artist: "Lana Del Rey" },
+                { title: "Art Deco", artist: "Lana Del Rey" },
+                { title: "Salvatore", artist: "Lana Del Rey" },
+                { title: "Stargirl Interlude", artist: "The Weeknd" },
+                { title: "Music To Watch Boys To", artist: "Lana Del Rey" },
+                { title: "House Of Balloons", artist: "The Weeknd" },
+                { title: "White Mustang", artist: "Lana Del Rey" },
+                { title: "Sad Girl", artist: "Lana Del Rey" },
+                { title: "Million Dollar Man", artist: "Lana Del Rey" },
+                { title: "Lilith", artist: "Saint Avangeline" },
+                { title: "american wedding", artist: "dopuu" },
+                { title: "505", "artist": "Arctic Monkeys" },
+                { title: "Hotel", "artist": "Montell Fish" }
+            ]
+        };
+
+        const STATE = { view: 'boot', menuStack: [], currentMenu: null, selectedIndex: 0, isPlaying: false, currentTrack: null };
+
+        const MENUS = {
+            main: { title: 'ziomPod', items: [{ label: 'Now Playing', action: () => openNowPlaying() }, { label: 'Music', action: () => openMenu('music') }] },
+            music: { title: 'Music', items: [{ label: 'Playlists', action: () => openMenu('playlists') }] },
+            playlists: { 
+                title: 'Playlists', 
+                items: [
+                    { label: 'Punjabi (پنجابی)', action: () => openTracklist('punjabi', 'Punjabi (پنجابی)') },
+                    { label: 'Arabic (أغنية)', action: () => openTracklist('arabic', 'Arabic (أغنية)') },
+                    { label: 'Marlboro (مارلبورو)', action: () => openTracklist('marlboro', 'Marlboro (مارلبورو)') },
+                    { label: 'Abel (ایبل)', action: () => openTracklist('abel', 'Abel (ایبل)') },
+                    { label: 'Chic (چیک)', action: () => openTracklist('chic', 'Chic (چیک)') }
+                ] 
+            }
+        };
+
+        const viewContainer = document.getElementById('view-container');
+        const topTitle = document.getElementById('top-title');
+        const playStateIcon = document.getElementById('play-state');
+        const audioPlayer = document.getElementById('audio-player');
+        const backChevron = document.getElementById('back-chevron');
+
+        function renderMenu() {
+            topTitle.innerText = STATE.currentMenu.title;
+            backChevron.style.opacity = STATE.menuStack.length > 0 ? "1" : "0";
+            let html = `<ul class="w-full h-full pb-6">`;
+            STATE.currentMenu.items.forEach((item, index) => {
+                const active = index === STATE.selectedIndex ? 'active' : '';
+                html += `
+                    <li class="menu-item px-2 py-[6px] w-full flex justify-between items-center ${active}" onclick="handleScreenTap(${index})">
+                        <span class="truncate pr-2 pointer-events-none">${item.label}</span>
+                        ${item.action ? '<span class="text-[12px] opacity-70 pointer-events-none">></span>' : ''}
+                    </li>`;
+            });
+            html += `</ul>`;
+            viewContainer.innerHTML = html;
+            scrollToActive();
+        }
+
+        function handleScreenTap(index) {
+            playTick();
+            STATE.selectedIndex = index;
+            renderMenu();
+            setTimeout(() => { if (STATE.currentMenu.items[STATE.selectedIndex].action) STATE.currentMenu.items[STATE.selectedIndex].action(); }, 50);
+        }
+
+        function scrollToActive() {
+            const activeEl = viewContainer.querySelector('.active');
+            if(activeEl) activeEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+
+        function renderNowPlaying() {
+            topTitle.innerText = 'Now Playing';
+            backChevron.style.opacity = "1";
+            
+            if (!STATE.currentTrack) {
+                viewContainer.innerHTML = `<div class="flex h-full items-center justify-center text-center p-4">Select a track from<br>your playlists.</div>`;
+                return;
+            }
+
+            const duration = audioPlayer.duration && !isNaN(audioPlayer.duration) ? audioPlayer.duration : 30; 
+            const current = audioPlayer.currentTime || 0;
+            const progress = (current / duration) * 100;
+            const formatTime = (secs) => `${Math.floor(secs / 60)}:${Math.floor(secs % 60).toString().padStart(2, '0')}`;
+
+            let artworkHtml = `<div class="w-20 h-20 border-[2px] border-black flex-shrink-0 bg-maroon flex items-center justify-center text-white text-[10px] shadow-md"><span class="font-header animate-pulse">LOAD<br>ING</span></div>`;
+            if (STATE.currentTrack.artwork) {
+                artworkHtml = `<img src="${STATE.currentTrack.artwork}" class="w-20 h-20 border-[2px] border-black pixel-art shadow-md flex-shrink-0 object-cover">`;
+            }
+
+            viewContainer.innerHTML = `
+                <div class="flex flex-col h-full p-2">
+                    <div class="flex items-center mb-3 gap-3">
+                        ${artworkHtml}
+                        <div class="flex-1 overflow-hidden leading-tight pt-1">
+                            <div class="font-bold truncate text-[22px]">${STATE.currentTrack.title}</div>
+                            <div class="truncate text-[16px]">${STATE.currentTrack.artist}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-auto pb-1 w-full">
+                        <div class="flex justify-between text-[14px] mb-[2px] font-bold px-1">
+                            <span>${formatTime(current)}</span>
+                            <span>-${formatTime(duration - current)}</span>
+                        </div>
+                        <div class="w-full h-4 border-[2px] border-black relative bg-transparent p-[1px]">
+                            <div class="h-full bg-maroon transition-all duration-300 ease-linear" style="width: ${progress}%"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            playStateIcon.classList.toggle('hidden', !STATE.isPlaying);
+            playStateIcon.innerText = STATE.isPlaying ? '▶' : '||';
+            document.getElementById('visualizer').style.opacity = STATE.isPlaying ? '0.5' : '0';
+        }
+
+        /* ========================================================================== */
+        /* ROBUST AUDIO ENGINE (iTunes Search API)                                    */
+        /* ========================================================================== */
+        let currentPlayRequest = 0;
+
+        async function fetchAndPlayTrack(track) {
+            const requestId = ++currentPlayRequest;
+            STATE.currentTrack = { title: track.title, artist: track.artist, artwork: null };
+            STATE.isPlaying = false; 
+            openNowPlaying();
+
+            audioPlayer.pause();
+            audioPlayer.removeAttribute('src'); 
+            audioPlayer.load();
+
+            try {
+                // Formatting query to help iTunes find Arabic & Punjabi songs easier
+                const query = encodeURIComponent(`${track.title} ${track.artist}`);
+                const res = await fetch(`https://itunes.apple.com/search?term=${query}&entity=song&limit=1`);
+                
+                if (!res.ok) throw new Error("API Rate Limited"); 
+                const data = await res.json();
+                
+                if (requestId !== currentPlayRequest) return;
+
+                if (data.results && data.results.length > 0 && data.results[0].previewUrl) {
+                    const result = data.results[0];
+                    STATE.currentTrack.artwork = result.artworkUrl100.replace('100x100bb', '300x300bb');
+                    audioPlayer.src = result.previewUrl;
+                } else {
+                    throw new Error("No preview found");
+                }
+            } catch (err) {
+                console.warn("iTunes Fetch Failed (Rate limit or not found). Using Fallback.", err);
+                if (requestId !== currentPlayRequest) return;
+                audioPlayer.src = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"; 
+            }
+
+            try {
+                await audioPlayer.play();
+                STATE.isPlaying = true;
+            } catch (playErr) {
+                console.error("Browser blocked autoplay:", playErr);
+                STATE.isPlaying = false;
+            }
+            renderNowPlaying();
+        }
+
+        function openMenu(menuKey) {
+            if (STATE.currentMenu) STATE.menuStack.push({ type: 'menu', key: STATE.currentMenuKey, index: STATE.selectedIndex });
+            STATE.currentMenuKey = menuKey; STATE.currentMenu = MENUS[menuKey]; STATE.selectedIndex = 0; STATE.view = 'menu';
+            renderMenu();
+        }
+
+        function openTracklist(playlistKey, title) {
+            const tracks = PLAYLISTS[playlistKey];
+            const dynamicMenu = {
+                title: title,
+                items: tracks.map((track) => ({ label: track.title, action: () => fetchAndPlayTrack(track) }))
+            };
+            STATE.menuStack.push({ type: 'menu', key: STATE.currentMenuKey, index: STATE.selectedIndex });
+            STATE.currentMenuKey = 'dynamic'; STATE.currentMenu = dynamicMenu; STATE.selectedIndex = 0; STATE.view = 'menu';
+            renderMenu();
+        }
+
+        function openNowPlaying() { STATE.view = 'playing'; renderNowPlaying(); }
+
+        function actionBack() {
+            if(STATE.view === 'boot' || STATE.menuStack.length === 0) return;
+            playTick();
+            if (STATE.view === 'playing') { STATE.view = 'menu'; renderMenu(); return; }
+            const prev = STATE.menuStack.pop();
+            STATE.currentMenuKey = prev.key;
+            if (MENUS[prev.key]) { STATE.currentMenu = MENUS[prev.key]; STATE.selectedIndex = prev.index; renderMenu(); } 
+            else { openMenu('main'); }
+        }
+
+        function togglePlay() {
+            if (!STATE.currentTrack || !audioPlayer.src) return;
+            if (STATE.isPlaying) { audioPlayer.pause(); STATE.isPlaying = false; } 
+            else { audioPlayer.play().catch(e => console.error("Play blocked", e)); STATE.isPlaying = true; }
+            if (STATE.view === 'playing') renderNowPlaying();
+        }
+
+        audioPlayer.addEventListener('timeupdate', () => { if (STATE.view === 'playing' && STATE.isPlaying) renderNowPlaying(); });
+        audioPlayer.addEventListener('ended', () => { STATE.isPlaying = false; if (STATE.view === 'playing') renderNowPlaying(); });
+
+        /* ========================================================================== */
+        /* WHEEL HARDWARE LOGIC                                                       */
+        /* ========================================================================== */
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTick() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination); osc.type = 'square';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime); gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.02);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.02);
+            if (navigator.vibrate) navigator.vibrate(2);
+        }
+
+        function scrollUp() { if (STATE.view === 'menu' && STATE.selectedIndex > 0) { STATE.selectedIndex--; renderMenu(); } }
+        function scrollDown() { if (STATE.view === 'menu' && STATE.selectedIndex < STATE.currentMenu.items.length - 1) { STATE.selectedIndex++; renderMenu(); } }
+
+        document.getElementById('btn-up').addEventListener('click', () => { playTick(); scrollUp(); });
+        document.getElementById('btn-down').addEventListener('click', () => { playTick(); scrollDown(); });
+        document.getElementById('btn-center').addEventListener('click', () => {
+            playTick();
+            if (STATE.view === 'menu') { if(STATE.currentMenu.items[STATE.selectedIndex].action) STATE.currentMenu.items[STATE.selectedIndex].action(); }
+            else if (STATE.view === 'playing') togglePlay();
+        });
+        document.getElementById('btn-menu').addEventListener('click', actionBack);
+        document.getElementById('btn-play').addEventListener('click', () => { playTick(); togglePlay(); });
+
+        /* Circular Drag */
+        const wheelDrag = document.getElementById('click-wheel-drag');
+        let isDragging = false, lastAngle = 0, currentRot = 0;
+
+        function getAngle(x, y) {
+            const rect = wheelDrag.getBoundingClientRect();
+            return Math.atan2(y - (rect.top + rect.height / 2), x - (rect.left + rect.width / 2)) * (180 / Math.PI);
+        }
+        
+        function handleStart(e) { 
+            if(e.target.id.startsWith('btn-')) return;
+            isDragging = true; const evt = e.touches ? e.touches[0] : e; lastAngle = getAngle(evt.clientX, evt.clientY);
+        }
+        function handleMove(e) {
+            if (!isDragging) return; e.preventDefault();
+            const evt = e.touches ? e.touches[0] : e;
+            let currentAngle = getAngle(evt.clientX, evt.clientY); let delta = currentAngle - lastAngle;
+            if (delta > 180) delta -= 360; if (delta < -180) delta += 360;
+            
+            if (Math.abs(delta) > 12) {
+                currentRot += (delta > 0 ? 15 : -15);
+                document.documentElement.style.setProperty('--wheel-rot', `${currentRot}deg`);
+                if (delta > 0) { scrollDown(); playTick(); } else { scrollUp(); playTick(); }
+                lastAngle = currentAngle;
+            }
+        }
+        function handleEnd() { isDragging = false; }
+        wheelDrag.addEventListener('mousedown', handleStart); window.addEventListener('mousemove', handleMove, {passive: false}); window.addEventListener('mouseup', handleEnd);
+        wheelDrag.addEventListener('touchstart', handleStart, {passive: true}); window.addEventListener('touchmove', handleMove, {passive: false}); window.addEventListener('touchend', handleEnd);
+
+        /* ========================================================================== */
+        /* EFFECTS & BOOT                                                             */
+        /* ========================================================================== */
+        function updateTilt(x, y) {
+            document.documentElement.style.setProperty('--tilt-x', `${Math.max(0, Math.min(100, x))}%`);
+            document.documentElement.style.setProperty('--tilt-y', `${Math.max(0, Math.min(100, y))}%`);
+        }
+        window.addEventListener('mousemove', (e) => updateTilt((e.clientX / window.innerWidth) * 100, (e.clientY / window.innerHeight) * 100));
+        
+        function initThreeJS() {
+            const canvas = document.getElementById('visualizer'); const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, 300/240, 0.1, 1000); const renderer = new THREE.WebGLRenderer({ canvas, alpha: true });
+            renderer.setSize(300, 240); renderer.setPixelRatio(0.3);
+            const grid = new THREE.Mesh(new THREE.PlaneGeometry(20, 20, 10, 10), new THREE.MeshBasicMaterial({ color: 0x1a1a1a, wireframe: true, transparent: true, opacity: 0.6 }));
+            grid.rotation.x = -Math.PI / 2; grid.position.y = -2; scene.add(grid);
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial({ color: 0x1a1a1a, wireframe: true })); scene.add(cube);
+            camera.position.z = 5;
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (STATE.isPlaying) {
+                    cube.rotation.x += 0.02; cube.rotation.y += 0.03;
+                    const scale = 1 + Math.sin(Date.now() * 0.005) * 0.2; cube.scale.set(scale, scale, scale); grid.position.z = (Date.now() * 0.003) % 2;
+                }
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        window.onload = () => {
+            initThreeJS(); const tl = gsap.timeline(); document.getElementById('apple-flash').classList.remove('hidden');
+            setTimeout(() => { if (audioCtx.state === 'suspended') audioCtx.resume(); playTick(); }, 600);
+
+            tl.to('#apple-flash', { opacity: 0, duration: 0.4, delay: 0.2 })
+              .to('#boot-logo', { opacity: 1, duration: 0.4 })
+              .to('#boot-bar', { opacity: 1, duration: 0.2 })
+              .to('#boot-progress', { width: '100%', duration: 1.5, ease: 'power1.inOut' })
+              .to('#boot-screen', { opacity: 0, duration: 0.4, delay: 0.2, onComplete: () => {
+                  document.getElementById('boot-screen').style.display = 'none'; openMenu('main');
+              }});
+        };
+    </script>
+</body>
+</html>
